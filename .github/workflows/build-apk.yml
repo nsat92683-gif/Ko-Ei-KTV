@@ -2,6 +2,9 @@ name: Build KoEi KTV APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -28,23 +31,39 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Extract Project
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --licenses || true
+
+      - name: Prepare Project
         run: |
           mkdir -p source
-          unzip -o *.zip -d source
+          if ls *.zip >/dev/null 2>&1; then
+            unzip -o *.zip -d source
+          else
+            cp -r . source/ || true
+          fi
           find source -maxdepth 4 -not -path '*/.*'
 
       - name: Build APK
         run: |
           GRADLEW_PATH=$(find source -name "gradlew" -type f | head -n 1)
-          echo "Found gradlew at: $GRADLEW_PATH"
-          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
-          cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          ./gradlew assembleDebug
+          if [ -n "$GRADLEW_PATH" ]; then
+            echo "Found gradlew at: $GRADLEW_PATH"
+            PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+            cd "$PROJECT_DIR"
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle wrapper --gradle-version 8.7 --distribution-type bin
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          fi
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: KoEi-KTV-APK
-          path: source/**/app/build/outputs/apk/debug/*.apk
+          path: |
+            source/**/app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/*.apk
