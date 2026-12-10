@@ -1,14 +1,25 @@
 package com.koeiktv.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Layout file name (ဥပမာ activity_main.xml) ရှိရင် setContentView(R.layout.activity_main) လို့ ပြောင်းသုံးနိုင်ပါတယ်
+
+        val titleView = TextView(this).apply {
+            text = "Ko-Ei KTV Ready!"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#121212"))
+        }
+        setContentView(titleView)
     }
 
     private fun openPlayer(song: KaraokeSong) {
