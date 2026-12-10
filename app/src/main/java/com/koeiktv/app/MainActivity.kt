@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -15,10 +16,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -26,17 +27,45 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private val allSongs = mutableListOf<KaraokeSong>()
-    private val filteredSongs = mutableListOf<KaraokeSong>()
-    private val artistOptions = mutableListOf<String>()
+    private enum class ScreenMode {
+        HOME_CARDS,
+        MALE_SONGS,
+        FEMALE_SONGS,
+        ALL_SONGS
+    }
 
+    private val allSongs = mutableListOf<KaraokeSong>()
+    private val displayedSongs = mutableListOf<KaraokeSong>()
+
+    private var currentMode = ScreenMode.HOME_CARDS
     private lateinit var listAdapter: ArrayAdapter<String>
-    private lateinit var artistAdapter: ArrayAdapter<String>
     private lateinit var statusText: TextView
     private lateinit var searchInput: EditText
-    private lateinit var artistSpinner: Spinner
+    private lateinit var cardsContainer: LinearLayout
+    private lateinit var listSection: LinearLayout
+    private lateinit var sectionTitleText: TextView
+    private lateinit var maleCountText: TextView
+    private lateinit var femaleCountText: TextView
+    private lateinit var allCountText: TextView
 
-    private var isUpdatingSpinner = false
+    // လိုအပ်ပါက ဒီစာရင်းထဲ အဆိုတော်နာမည်များ ထပ်ထည့်နိုင်ပါသည်
+    private val femaleArtists = setOf(
+        "ထွန်းအိန္ဒြာဗို", "ဖြိုးပြည့်စုံ", "ပိုပို", "ဆုန်သင်းပါရ်",
+        "မေခလာ", "ကော်နီ", "နီနီခင်ဇော်", "အိမ့်ချစ်", "ချမ်းချမ်း",
+        "ဝိုင်းစုခိုင်သိန်း", "မီးနို", "ရတနာမိုင်", "အေသင်ချိုဆွေ",
+        "လိမ္မော်သီး", "ခင်စုကလျာ", "စိုးပြည့်သဇင်", "မေသဲနုခိုင်",
+        "ရွှေထူး", // မှားမပါစေရန် အမျိုးသမီးသီးသန့်သာ ထားပါသည်
+        "မိစန္ဒီ", "ယွန်းဝတီလွင်မိုး", "သဇင်", "ခင်ဘုဏ်း"
+    ).filter { it != "ရွှေထူး" }.toSet()
+
+    private val maleArtists = setOf(
+        "ဇော်ပိုင်", "Rဇာနည်", "ခင်မောင်တိုး", "ဂျိုးလေး", "ထူးအယ်လင်း",
+        "လေးဖြူ", "မျိုးကြီး", "အငဲ", "ဝိုင်ဝိုင်း", "ဟဲလေး",
+        "ရွှေထူး", "နောနော်", "G Fatt", "Big Bag", "Iron Cross",
+        "မာရဇ္ဇ", "တွတ်ပီ", "စိုင်းထီးဆိုင်", "ခุนသောင်း", "ကိုင်ဇာ",
+        "ပန်စီ_လွမ်းမိုး", "ဖိုးကာ", "ဖြူသိမ့်လိုက်", "မင်းကြောင့်",
+        "မင်းနင်းသွားတဲ့အကြင်နာပန်း"
+    )
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -49,69 +78,133 @@ class MainActivity : AppCompatActivity() {
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#121212"))
+            setBackgroundColor(Color.parseColor("#101218"))
             setPadding(24, 24, 24, 24)
         }
 
         val headerText = TextView(this).apply {
             text = "Ko-Ei KTV"
-            textSize = 24f
+            textSize = 26f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 14)
         }
 
         searchInput = EditText(this).apply {
-            hint = "အဆိုတော် သို့မဟုတ် သီချင်းနာမည် ရှာရန်..."
+            hint = "သီချင်း သို့မဟုတ် အဆိုတော် ရှာရန်..."
             setHintTextColor(Color.parseColor("#9E9E9E"))
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#242424"))
+            background = makeCardBackground("#1E222D", "#333A4D")
             setPadding(24, 18, 24, 18)
         }
 
-        val artistLabel = TextView(this).apply {
-            text = "အဆိုတော်အလိုက် ရွေးရန်:"
-            textSize = 13f
-            setTextColor(Color.parseColor("#90CAF9"))
-            setPadding(4, 14, 4, 6)
-        }
-
-        artistSpinner = Spinner(this).apply {
-            setBackgroundColor(Color.parseColor("#242424"))
-            setPadding(16, 12, 16, 12)
-        }
-
-        artistAdapter = object : ArrayAdapter<String>(
-            this,
-            android.R.layout.simple_spinner_item,
-            artistOptions
-        ) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent) as TextView
-                v.setTextColor(Color.WHITE)
-                v.textSize = 15f
-                return v
-            }
-
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getDropDownView(position, convertView, parent) as TextView
-                v.setBackgroundColor(Color.parseColor("#1E1E1E"))
-                v.setTextColor(Color.WHITE)
-                v.setPadding(24, 20, 24, 20)
-                v.textSize = 15f
-                return v
-            }
-        }.apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        artistSpinner.adapter = artistAdapter
-
         statusText = TextView(this).apply {
             text = "MP4 သီချင်းများ ရှာဖွေနေပါသည်..."
-            textSize = 14f
-            setTextColor(Color.parseColor("#CCCCCC"))
-            setPadding(4, 14, 4, 10)
+            textSize = 13f
+            setTextColor(Color.parseColor("#B0BEC5"))
+            setPadding(6, 14, 6, 14)
         }
+
+        // --- လေးထောင့်ကွက်များ (Home Cards) ---
+        cardsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val malePair = createTileCard(
+            title = "အမျိုးသား\nအဆိုတော်",
+            bgColor = "#1565C0",
+            borderColor = "#42A5F5"
+        ) {
+            openMode(ScreenMode.MALE_SONGS)
+        }
+        val maleCard = malePair.first
+        maleCountText = malePair.second
+
+        val femalePair = createTileCard(
+            title = "အမျိုးသမီး\nအဆိုတော်",
+            bgColor = "#AD1457",
+            borderColor = "#F06292"
+        ) {
+            openMode(ScreenMode.FEMALE_SONGS)
+        }
+        val femaleCard = femalePair.first
+        femaleCountText = femalePair.second
+
+        val maleParams = LinearLayout.LayoutParams(0, 290, 1f).apply {
+            marginEnd = 10
+        }
+        val femaleParams = LinearLayout.LayoutParams(0, 290, 1f).apply {
+            marginStart = 10
+        }
+        row1.addView(maleCard, maleParams)
+        row1.addView(femaleCard, femaleParams)
+
+        val allPair = createTileCard(
+            title = "သီချင်းအားလုံး (All Songs)",
+            bgColor = "#1E2433",
+            borderColor = "#455A64"
+        ) {
+            openMode(ScreenMode.ALL_SONGS)
+        }
+        val allCard = allPair.first
+        allCountText = allPair.second
+        val allParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            210
+        ).apply {
+            topMargin = 20
+        }
+
+        cardsContainer.addView(row1)
+        cardsContainer.addView(allCard, allParams)
+
+        // --- သီချင်းစာရင်း Screen (ရွေးလိုက်တဲ့အခါ ကျလာမည့်စာရင်း) ---
+        listSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 12)
+        }
+
+        val backButton = Button(this).apply {
+            text = "◀ ကွက်များသို့"
+            setTextColor(Color.WHITE)
+            background = makeCardBackground("#263238", "#455A64")
+            setPadding(24, 10, 24, 10)
+            setOnClickListener {
+                currentMode = ScreenMode.HOME_CARDS
+                updateScreenVisibility()
+            }
+        }
+
+        sectionTitleText = TextView(this).apply {
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(20, 0, 0, 0)
+        }
+
+        topBar.addView(backButton)
+        topBar.addView(sectionTitleText)
 
         val songListView = ListView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -129,7 +222,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent)
-                val song = filteredSongs[position]
+                val song = displayedSongs[position]
                 val line1 = view.findViewById<TextView>(android.R.id.text1)
                 val line2 = view.findViewById<TextView>(android.R.id.text2)
                 line1.text = song.title
@@ -138,51 +231,128 @@ class MainActivity : AppCompatActivity() {
                 line2.text = song.artist
                 line2.setTextColor(Color.parseColor("#90CAF9"))
                 line2.textSize = 13f
-                view.setBackgroundColor(Color.parseColor("#1E1E1E"))
+                view.background = makeCardBackground("#1A1F2C", "#2A3246")
                 return view
             }
         }
-
         songListView.adapter = listAdapter
+
+        songListView.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            if (position in displayedSongs.indices) {
+                openPlayerWithQueue(displayedSongs, position)
+            }
+        }
+
+        listSection.addView(topBar)
+        listSection.addView(songListView)
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyFilters()
+                val typed = s?.toString()?.trim().orEmpty()
+                if (currentMode == ScreenMode.HOME_CARDS && typed.isNotEmpty()) {
+                    currentMode = ScreenMode.ALL_SONGS
+                    updateScreenVisibility()
+                }
+                refreshDisplayedList()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        artistSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                if (!isUpdatingSpinner) {
-                    applyFilters()
-                }
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        songListView.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-            if (position in filteredSongs.indices) {
-                openPlayerWithQueue(filteredSongs, position)
-            }
-        }
-
         rootLayout.addView(headerText)
         rootLayout.addView(searchInput)
-        rootLayout.addView(artistLabel)
-        rootLayout.addView(artistSpinner)
         rootLayout.addView(statusText)
-        rootLayout.addView(songListView)
+        rootLayout.addView(cardsContainer)
+        rootLayout.addView(listSection)
         setContentView(rootLayout)
 
         checkPermissionAndLoad()
+    }
+
+    private fun createTileCard(
+        title: String,
+        bgColor: String,
+        borderColor: String,
+        onClick: () -> Unit
+    ): Pair<LinearLayout, TextView> {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = makeCardBackground(bgColor, borderColor)
+            setPadding(20, 20, 20, 20)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+
+        val countView = TextView(this).apply {
+            text = "0 ပုဒ်"
+            textSize = 14f
+            setTextColor(Color.parseColor("#E0F7FA"))
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 0)
+        }
+
+        card.addView(titleView)
+        card.addView(countView)
+        return card to countView
+    }
+
+    private fun makeCardBackground(fillHex: String, strokeHex: String): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 24f
+            setColor(Color.parseColor(fillHex))
+            setStroke(3, Color.parseColor(strokeHex))
+        }
+    }
+
+    private fun openMode(mode: ScreenMode) {
+        currentMode = mode
+        updateScreenVisibility()
+        refreshDisplayedList()
+    }
+
+    private fun updateScreenVisibility() {
+        when (currentMode) {
+            ScreenMode.HOME_CARDS -> {
+                cardsContainer.visibility = View.VISIBLE
+                listSection.visibility = View.GONE
+            }
+            ScreenMode.MALE_SONGS -> {
+                cardsContainer.visibility = View.GONE
+                listSection.visibility = View.VISIBLE
+                sectionTitleText.text = "အမျိုးသားအဆိုတော် သီချင်းများ"
+            }
+            ScreenMode.FEMALE_SONGS -> {
+                cardsContainer.visibility = View.GONE
+                listSection.visibility = View.VISIBLE
+                sectionTitleText.text = "အမျိုးသမီးအဆိုတော် သီချင်းများ"
+            }
+            ScreenMode.ALL_SONGS -> {
+                cardsContainer.visibility = View.GONE
+                listSection.visibility = View.VISIBLE
+                sectionTitleText.text = "သီချင်းအားလုံး"
+            }
+        }
+    }
+
+    private fun isFemaleArtist(artist: String, rawTitle: String): Boolean {
+        val combined = "$artist $rawTitle"
+        return femaleArtists.any { combined.contains(it, ignoreCase = true) }
+    }
+
+    private fun isMaleArtist(artist: String, rawTitle: String): Boolean {
+        if (isFemaleArtist(artist, rawTitle)) return false
+        val combined = "$artist $rawTitle"
+        return maleArtists.any { combined.contains(it, ignoreCase = true) }
     }
 
     private fun checkPermissionAndLoad() {
@@ -258,53 +428,46 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        refreshArtistSpinner()
-        applyFilters()
+        updateCardCounts()
+        refreshDisplayedList()
     }
 
-    private fun refreshArtistSpinner() {
-        val currentSelection = artistSpinner.selectedItem as? String
-        val distinctArtists = allSongs.map { it.artist }
-            .distinct()
-            .sortedWith(compareBy({ it == "အခြား / Unknown" }, { it.lowercase() }))
+    private fun updateCardCounts() {
+        val maleCount = allSongs.count { isMaleArtist(it.artist, it.title) }
+        val femaleCount = allSongs.count { isFemaleArtist(it.artist, it.title) }
+        maleCountText.text = "$maleCount ပုဒ်"
+        femaleCountText.text = "$femaleCount ပုဒ်"
+        allCountText.text = "${allSongs.size} ပုဒ်"
 
-        artistOptions.clear()
-        artistOptions.add("အဆိုတော်အားလုံး (All Artists)")
-        artistOptions.addAll(distinctArtists)
-
-        isUpdatingSpinner = true
-        artistAdapter.notifyDataSetChanged()
-        val restoreIndex = if (currentSelection != null) artistOptions.indexOf(currentSelection) else 0
-        artistSpinner.setSelection(if (restoreIndex >= 0) restoreIndex else 0, false)
-        isUpdatingSpinner = false
+        statusText.text = if (allSongs.isEmpty()) {
+            "ဖုန်းထဲမှာ .mp4 သီချင်းဖိုင် မတွေ့သေးပါ။"
+        } else {
+            "စုစုပေါင်း ${allSongs.size} ပုဒ် — ကွက်တစ်ခုကို နှိပ်ပြီး ကြည့်ပါ"
+        }
     }
 
-    private fun applyFilters() {
+    private fun refreshDisplayedList() {
         val query = searchInput.text?.toString()?.trim()?.lowercase().orEmpty()
-        val selectedArtist = artistSpinner.selectedItem as? String
-        val filterByArtist = selectedArtist != null && selectedArtist != "အဆိုတော်အားလုံး (All Artists)"
 
-        filteredSongs.clear()
-        filteredSongs.addAll(
-            allSongs.filter { song ->
-                val matchesArtist = !filterByArtist || song.artist == selectedArtist
-                val matchesQuery = query.isEmpty() ||
+        val baseList = when (currentMode) {
+            ScreenMode.HOME_CARDS -> emptyList()
+            ScreenMode.MALE_SONGS -> allSongs.filter { isMaleArtist(it.artist, it.title) }
+            ScreenMode.FEMALE_SONGS -> allSongs.filter { isFemaleArtist(it.artist, it.title) }
+            ScreenMode.ALL_SONGS -> allSongs
+        }
+
+        displayedSongs.clear()
+        displayedSongs.addAll(
+            baseList.filter { song ->
+                query.isEmpty() ||
                     song.title.lowercase().contains(query) ||
                     song.artist.lowercase().contains(query)
-                matchesArtist && matchesQuery
             }
         )
 
         listAdapter.clear()
-        listAdapter.addAll(filteredSongs.map { "${it.title} - ${it.artist}" })
+        listAdapter.addAll(displayedSongs.map { "${it.title} - ${it.artist}" })
         listAdapter.notifyDataSetChanged()
-
-        val artistsCount = filteredSongs.map { it.artist }.distinct().size
-        statusText.text = if (allSongs.isEmpty()) {
-            "ဖုန်းထဲမှာ .mp4 သီချင်းဖိုင် မတွေ့သေးပါ။ (ဥပမာ: ဇော်ပိုင် - မိုး.mp4)"
-        } else {
-            "သီချင်း ${filteredSongs.size} ပုဒ် | အဆိုတော် $artistsCount ဦး"
-        }
     }
 
     private fun openPlayerWithQueue(queue: List<KaraokeSong>, startIndex: Int) {
