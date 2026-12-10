@@ -1,75 +1,75 @@
 package com.koeiktv.app
 
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.MediaController
+import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-class PlayerActivity : AppCompatActivity() {
+class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
-    private lateinit var videoView: VideoView
+    private lateinit var surfaceView: SurfaceView
     private lateinit var infoBanner: TextView
-    private lateinit var navBar: LinearLayout
+    private lateinit var controlPanel: LinearLayout
+    private lateinit var playPauseButton: Button
+    private lateinit var fillModeButton: Button
+    private lateinit var seekBar: SeekBar
 
-    private val queueUris = mutableListOf<String>()
-    private val queueTitles = mutableListOf<String>()
-    private val queueArtists = mutableListOf<String>()
-    private var currentIndex = 0
+    private var fillScreenMode = true
     private var controlsVisible = true
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val progressUpdater = object : Runnable {
+        override fun run() {
+            val dur = PlaybackManager.getDuration()
+            val pos = PlaybackManager.getCurrentPosition()
+            if (dur > 0) {
+                seekBar.max = dur
+                seekBar.progress = pos
+            }
+            handler.postDelayed(this, 500L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        @Suppress("DEPRECATION")
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-
-        val passedUris = intent.getStringArrayListExtra("queue_uris")
-        val passedTitles = intent.getStringArrayListExtra("queue_titles")
-        val passedArtists = intent.getStringArrayListExtra("queue_artists")
-        currentIndex = intent.getIntExtra("queue_index", 0)
-
-        if (!passedUris.isNullOrEmpty()) {
-            queueUris.addAll(passedUris)
-            queueTitles.addAll(passedTitles.orEmpty())
-            queueArtists.addAll(passedArtists.orEmpty())
-        } else {
-            val singleUri = intent.getStringExtra("song_uri")
-            if (!singleUri.isNullOrBlank()) {
-                queueUris.add(singleUri)
-                queueTitles.add(intent.getStringExtra("song_title") ?: "Karaoke")
-                queueArtists.add(intent.getStringExtra("song_artist") ?: "")
-                currentIndex = 0
-            }
-        }
 
         val container = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
         }
 
-        videoView = VideoView(this).apply {
+        surfaceView = SurfaceView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER
             )
+            holder.addCallback(this@PlayerActivity)
         }
 
         infoBanner = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#AA000000"))
-            setPadding(24, 48, 24, 16)
+            setBackgroundColor(Color.parseColor("#B0000000"))
+            setPadding(24, 36, 24, 14)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -77,11 +77,10 @@ class PlayerActivity : AppCompatActivity() {
             )
         }
 
-        navBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#BB000000"))
-            setPadding(16, 14, 16, 36)
+        controlPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#C8000000"))
+            setPadding(20, 12, 20, 24)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -89,69 +88,186 @@ class PlayerActivity : AppCompatActivity() {
             )
         }
 
-        val prevButton = Button(this).apply {
-            text = "◀ ရှေ့သီချင်း"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#2E2E2E"))
-            setOnClickListener { playAtIndex(currentIndex - 1) }
+        seekBar = SeekBar(this).apply {
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        PlaybackManager.seekTo(progress)
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
         }
 
-        val nextButton = Button(this).apply {
-            text = "နောက်သီချင်း ▶"
+        val btnRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 6)
+        }
+
+        val prevBtn = Button(this).apply {
+            text = "◀ ရှေ့"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2E2E2E"))
+            setOnClickListener { PlaybackManager.previous(this@PlayerActivity) }
+        }
+
+        playPauseButton = Button(this).apply {
+            text = if (PlaybackManager.isPlaying) "❚❚ ရပ်" else "▶ ဆို"
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#1565C0"))
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = 24
-            }
+            ).apply { marginStart = 12 }
             layoutParams = lp
-            setOnClickListener { playAtIndex(currentIndex + 1) }
+            setOnClickListener { PlaybackManager.togglePlayPause() }
         }
 
-        val toggleBarButton = Button(this).apply {
+        val nextBtn = Button(this).apply {
+            text = "နောက် ▶"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1565C0"))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = 12 }
+            layoutParams = lp
+            setOnClickListener { PlaybackManager.next(this@PlayerActivity) }
+        }
+
+        btnRow1.addView(prevBtn)
+        btnRow1.addView(playPauseButton)
+        btnRow1.addView(nextBtn)
+
+        val btnRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fillModeButton = Button(this).apply {
+            text = "အချိုးကျကြည့်ရန်"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#37474F"))
+            setOnClickListener {
+                fillScreenMode = !fillScreenMode
+                fillModeButton.text = if (fillScreenMode) "အချိုးကျကြည့်ရန်" else "Screen အပြည့်"
+                applySurfaceScaling()
+            }
+        }
+
+        val hideBtn = Button(this).apply {
             text = "ဖျောက်ရန်"
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#424242"))
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = 16
-            }
+            ).apply { marginStart = 12 }
             layoutParams = lp
             setOnClickListener { setControlsVisibility(false) }
         }
 
-        navBar.addView(prevButton)
-        navBar.addView(nextButton)
-        navBar.addView(toggleBarButton)
-
-        val mediaController = MediaController(this).apply {
-            setAnchorView(videoView)
+        val stopAndExitBtn = Button(this).apply {
+            text = "ပိတ်/ထွက်"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#C62828"))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = 12 }
+            layoutParams = lp
+            setOnClickListener {
+                PlaybackManager.releaseAll()
+                finish()
+            }
         }
-        videoView.setMediaController(mediaController)
+
+        btnRow2.addView(fillModeButton)
+        btnRow2.addView(hideBtn)
+        btnRow2.addView(stopAndExitBtn)
+
+        controlPanel.addView(seekBar)
+        controlPanel.addView(btnRow1)
+        controlPanel.addView(btnRow2)
 
         container.setOnClickListener {
             setControlsVisibility(!controlsVisible)
         }
 
-        videoView.setOnCompletionListener {
-            if (currentIndex + 1 < queueUris.size) {
-                playAtIndex(currentIndex + 1)
-            }
-        }
-
-        container.addView(videoView)
+        container.addView(surfaceView)
         container.addView(infoBanner)
-        container.addView(navBar)
+        container.addView(controlPanel)
         setContentView(container)
 
-        setControlsVisibility(true)
+        PlaybackManager.onSongChanged = { _, _, _ ->
+            refreshSongBanner()
+            applySurfaceScaling()
+        }
+        PlaybackManager.onPlaybackStateChanged = { playing ->
+            playPauseButton.text = if (playing) "❚❚ ရပ်" else "▶ ဆို"
+        }
 
-        if (queueUris.isNotEmpty()) {
-            playAtIndex(currentIndex)
+        val passedUris = intent.getStringArrayListExtra("queue_uris")
+        val passedTitles = intent.getStringArrayListExtra("queue_titles")
+        val passedArtists = intent.getStringArrayListExtra("queue_artists")
+        val startIdx = intent.getIntExtra("queue_index", 0)
+
+        if (!passedUris.isNullOrEmpty()) {
+            val songs = passedUris.indices.map { i ->
+                KaraokeSong(
+                    id = i.toLong(),
+                    title = passedTitles?.getOrElse(i) { "Karaoke" } ?: "Karaoke",
+                    artist = passedArtists?.getOrElse(i) { "" } ?: "",
+                    uri = android.net.Uri.parse(passedUris[i]),
+                    duration = 0L
+                )
+            }
+            PlaybackManager.startQueue(this, songs, startIdx)
+        }
+
+        refreshSongBanner()
+        setControlsVisibility(true)
+        handler.post(progressUpdater)
+    }
+
+    private fun refreshSongBanner() {
+        val song = PlaybackManager.currentSong()
+        val total = PlaybackManager.queue.size
+        val posText = if (total > 0) "[${PlaybackManager.currentIndex + 1}/$total] " else ""
+        if (song != null) {
+            infoBanner.text = if (song.artist.isNotBlank()) {
+                "$posText${song.title} - ${song.artist}"
+            } else {
+                "$posText${song.title}"
+            }
+        } else {
+            infoBanner.text = "Karaoke"
+        }
+    }
+
+    private fun applySurfaceScaling() {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        if (fillScreenMode || PlaybackManager.getVideoWidth() <= 0 || PlaybackManager.getVideoHeight() <= 0) {
+            surfaceView.layoutParams = FrameLayout.LayoutParams(
+                screenW,
+                screenH,
+                Gravity.CENTER
+            )
+        } else {
+            val vidW = PlaybackManager.getVideoWidth().toFloat()
+            val vidH = PlaybackManager.getVideoHeight().toFloat()
+            val videoRatio = vidW / vidH
+            val screenRatio = screenW.toFloat() / screenH.toFloat()
+
+            val (targetW, targetH) = if (videoRatio > screenRatio) {
+                screenW to (screenW / videoRatio).toInt()
+            } else {
+                (screenH * videoRatio).toInt() to screenH
+            }
+            surfaceView.layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.CENTER)
         }
     }
 
@@ -159,7 +275,7 @@ class PlayerActivity : AppCompatActivity() {
         controlsVisible = visible
         val vis = if (visible) View.VISIBLE else View.GONE
         infoBanner.visibility = vis
-        navBar.visibility = vis
+        controlPanel.visibility = vis
 
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (visible) {
@@ -171,38 +287,24 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun playAtIndex(index: Int) {
-        if (index !in queueUris.indices) return
-        currentIndex = index
-
-        val title = queueTitles.getOrElse(currentIndex) { "Karaoke" }
-        val artist = queueArtists.getOrElse(currentIndex) { "" }
-        val queuePosition = "${currentIndex + 1}/${queueUris.size}"
-
-        infoBanner.text = if (artist.isNotBlank()) {
-            "[$queuePosition] $title - $artist"
-        } else {
-            "[$queuePosition] $title"
-        }
-
-        videoView.setVideoURI(Uri.parse(queueUris[currentIndex]))
-        videoView.setOnPreparedListener { mp ->
-            mp.isLooping = false
-            videoView.start()
-        }
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        PlaybackManager.attachSurfaceHolder(holder)
+        applySurfaceScaling()
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (::videoView.isInitialized && videoView.isPlaying) {
-            videoView.pause()
-        }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        PlaybackManager.attachSurfaceHolder(holder)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        PlaybackManager.detachSurfaceHolder(holder)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (::videoView.isInitialized) {
-            videoView.stopPlayback()
-        }
+        handler.removeCallbacks(progressUpdater)
+        PlaybackManager.onSongChanged = null
+        PlaybackManager.onPlaybackStateChanged = null
+        // သီချင်းမပိတ်ဘဲ ဆက်ဆိုနေစေရန် releaseAll() မခေါ်ပါ
     }
 }
