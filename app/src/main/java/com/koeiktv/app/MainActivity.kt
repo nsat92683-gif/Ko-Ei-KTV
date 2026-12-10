@@ -21,6 +21,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -36,6 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     private val allSongs = mutableListOf<KaraokeSong>()
     private val displayedSongs = mutableListOf<KaraokeSong>()
+    private val preQueuedSongs = mutableListOf<KaraokeSong>()
 
     private var currentMode = ScreenMode.HOME_CARDS
     private lateinit var listAdapter: ArrayAdapter<String>
@@ -47,16 +49,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var maleCountText: TextView
     private lateinit var femaleCountText: TextView
     private lateinit var allCountText: TextView
+    private lateinit var queueBarButton: Button
 
-    // လိုအပ်ပါက ဒီစာရင်းထဲ အဆိုတော်နာမည်များ ထပ်ထည့်နိုင်ပါသည်
     private val femaleArtists = setOf(
         "ထွန်းအိန္ဒြာဗို", "ဖြိုးပြည့်စုံ", "ပိုပို", "ဆုန်သင်းပါရ်",
         "မေခလာ", "ကော်နီ", "နီနီခင်ဇော်", "အိမ့်ချစ်", "ချမ်းချမ်း",
         "ဝိုင်းစုခိုင်သိန်း", "မီးနို", "ရတနာမိုင်", "အေသင်ချိုဆွေ",
         "လိမ္မော်သီး", "ခင်စုကလျာ", "စိုးပြည့်သဇင်", "မေသဲနုခိုင်",
-        "ရွှေထူး", // မှားမပါစေရန် အမျိုးသမီးသီးသန့်သာ ထားပါသည်
         "မိစန္ဒီ", "ယွန်းဝတီလွင်မိုး", "သဇင်", "ခင်ဘုဏ်း"
-    ).filter { it != "ရွှေထူး" }.toSet()
+    )
 
     private val maleArtists = setOf(
         "ဇော်ပိုင်", "Rဇာနည်", "ခင်မောင်တိုး", "ဂျိုးလေး", "ထူးအယ်လင်း",
@@ -87,7 +88,27 @@ class MainActivity : AppCompatActivity() {
             textSize = 26f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
+            setPadding(0, 0, 0, 10)
+        }
+
+        queueBarButton = Button(this).apply {
+            text = "ကြိုရွေးထားသော သီချင်းစာရင်း (0 ပုဒ်) ▶ ဖွင့်မည်"
+            setTextColor(Color.WHITE)
+            background = makeCardBackground("#00695C", "#26A69A")
+            setPadding(20, 12, 20, 12)
+            visibility = View.GONE
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 12
+            }
+            layoutParams = lp
+            setOnClickListener {
+                if (preQueuedSongs.isNotEmpty()) {
+                    openPlayerWithQueue(preQueuedSongs.toList(), 0)
+                }
+            }
         }
 
         searchInput = EditText(this).apply {
@@ -102,10 +123,9 @@ class MainActivity : AppCompatActivity() {
             text = "MP4 သီချင်းများ ရှာဖွေနေပါသည်..."
             textSize = 13f
             setTextColor(Color.parseColor("#B0BEC5"))
-            setPadding(6, 14, 6, 14)
+            setPadding(6, 12, 6, 12)
         }
 
-        // --- လေးထောင့်ကွက်များ (Home Cards) ---
         cardsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -170,7 +190,6 @@ class MainActivity : AppCompatActivity() {
         cardsContainer.addView(row1)
         cardsContainer.addView(allCard, allParams)
 
-        // --- သီချင်းစာရင်း Screen (ရွေးလိုက်တဲ့အခါ ကျလာမည့်စာရင်း) ---
         listSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -228,9 +247,9 @@ class MainActivity : AppCompatActivity() {
                 line1.text = song.title
                 line1.setTextColor(Color.WHITE)
                 line1.textSize = 16f
-                line2.text = song.artist
+                line2.text = "${song.artist}  •  ကြာကြာဖိပြီး ကြိုရွေးရန်"
                 line2.setTextColor(Color.parseColor("#90CAF9"))
-                line2.textSize = 13f
+                line2.textSize = 12f
                 view.background = makeCardBackground("#1A1F2C", "#2A3246")
                 return view
             }
@@ -239,8 +258,23 @@ class MainActivity : AppCompatActivity() {
 
         songListView.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
             if (position in displayedSongs.indices) {
-                openPlayerWithQueue(displayedSongs, position)
+                val combinedQueue = buildPlaybackQueue(displayedSongs[position], displayedSongs, position)
+                openPlayerWithQueue(combinedQueue, 0)
             }
+        }
+
+        songListView.onItemLongClickListener = AdapterView.OnItemLongClickListener { _, _, position, _ ->
+            if (position in displayedSongs.indices) {
+                val song = displayedSongs[position]
+                preQueuedSongs.add(song)
+                updateQueueBar()
+                Toast.makeText(
+                    this,
+                    "နောက်ဆိုမယ့်စာရင်းထဲ ကြိုထည့်ပြီးပါပြီ: ${song.title}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            true
         }
 
         listSection.addView(topBar)
@@ -260,6 +294,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         rootLayout.addView(headerText)
+        rootLayout.addView(queueBarButton)
         rootLayout.addView(searchInput)
         rootLayout.addView(statusText)
         rootLayout.addView(cardsContainer)
@@ -267,6 +302,34 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
 
         checkPermissionAndLoad()
+    }
+
+    private fun buildPlaybackQueue(
+        selectedSong: KaraokeSong,
+        sourceList: List<KaraokeSong>,
+        startIndex: Int
+    ): List<KaraokeSong> {
+        val result = mutableListOf<KaraokeSong>()
+        result.add(selectedSong)
+        if (preQueuedSongs.isNotEmpty()) {
+            result.addAll(preQueuedSongs)
+            preQueuedSongs.clear()
+            updateQueueBar()
+        } else {
+            for (i in (startIndex + 1) until sourceList.size) {
+                result.add(sourceList[i])
+            }
+        }
+        return result
+    }
+
+    private fun updateQueueBar() {
+        if (preQueuedSongs.isEmpty()) {
+            queueBarButton.visibility = View.GONE
+        } else {
+            queueBarButton.visibility = View.VISIBLE
+            queueBarButton.text = "ကြိုရွေးထားသော သီချင်း (${preQueuedSongs.size} ပုဒ်) ▶ ဖွင့်မည်"
+        }
     }
 
     private fun createTileCard(
@@ -442,7 +505,7 @@ class MainActivity : AppCompatActivity() {
         statusText.text = if (allSongs.isEmpty()) {
             "ဖုန်းထဲမှာ .mp4 သီချင်းဖိုင် မတွေ့သေးပါ။"
         } else {
-            "စုစုပေါင်း ${allSongs.size} ပုဒ် — ကွက်တစ်ခုကို နှိပ်ပြီး ကြည့်ပါ"
+            "စုစုပေါင်း ${allSongs.size} ပုဒ် — ကြာကြာဖိပြီး နောက်ဆိုမယ့်သီချင်း ကြိုရွေးနိုင်ပါသည်"
         }
     }
 
