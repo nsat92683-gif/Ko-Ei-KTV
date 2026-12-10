@@ -93,7 +93,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 10)
         }
 
-        // အပေါ်ဘားမှာ ကြိုရွေးထားတဲ့ သီချင်းစာရင်း ရွေ့ပြေးနေမယ့် Ticker Bar
         marqueeQueueBar = TextView(this).apply {
             textSize = 14f
             setTextColor(Color.parseColor("#E0F2F1"))
@@ -116,7 +115,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ထွက်လိုက်ပေမဲ့ သီချင်းမပိတ်ဘဲ ဆက်ဆိုနေတဲ့အခါ ပြန်ဝင်ဖို့ Bar
         nowPlayingBar = Button(this).apply {
             setTextColor(Color.WHITE)
             background = makeCardBackground("#1B5E20", "#66BB6A")
@@ -288,7 +286,6 @@ class MainActivity : AppCompatActivity() {
             if (position in displayedSongs.indices) {
                 val song = displayedSongs[position]
                 if (PlaybackManager.currentSong() != null) {
-                    // သီချင်းဖွင့်နေဆဲဆိုရင် လက်ရှိ queue နောက်မှာ ချက်ချင်းထည့်ပေးမယ်
                     val insertPos = (PlaybackManager.currentIndex + 1).coerceAtMost(PlaybackManager.queue.size)
                     PlaybackManager.queue.add(insertPos, song)
                     preQueuedSongs.add(song)
