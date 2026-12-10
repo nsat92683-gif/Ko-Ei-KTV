@@ -30,10 +30,7 @@ object PlaybackManager {
 
     val queue = mutableListOf<KaraokeSong>()
     var currentIndex: Int = -1
-        private set
-
     var isPlaying: Boolean = false
-        private set
 
     var onSongChanged: ((KaraokeSong?, Int, Int) -> Unit)? = null
     var onPlaybackStateChanged: ((Boolean) -> Unit)? = null
