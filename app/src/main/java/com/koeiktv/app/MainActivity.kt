@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
@@ -49,7 +50,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var maleCountText: TextView
     private lateinit var femaleCountText: TextView
     private lateinit var allCountText: TextView
-    private lateinit var queueBarButton: Button
+    private lateinit var marqueeQueueBar: TextView
+    private lateinit var nowPlayingBar: Button
 
     private val femaleArtists = setOf(
         "ထွန်းအိန္ဒြာဗို", "ဖြိုးပြည့်စုံ", "ပိုပို", "ဆုန်သင်းပါရ်",
@@ -91,23 +93,42 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 10)
         }
 
-        queueBarButton = Button(this).apply {
-            text = "ကြိုရွေးထားသော သီချင်းစာရင်း (0 ပုဒ်) ▶ ဖွင့်မည်"
-            setTextColor(Color.WHITE)
-            background = makeCardBackground("#00695C", "#26A69A")
-            setPadding(20, 12, 20, 12)
+        // အပေါ်ဘားမှာ ကြိုရွေးထားတဲ့ သီချင်းစာရင်း ရွေ့ပြေးနေမယ့် Ticker Bar
+        marqueeQueueBar = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#E0F2F1"))
+            background = makeCardBackground("#004D40", "#26A69A")
+            setPadding(20, 14, 20, 14)
+            singleLine = true
+            ellipsize = TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            isSelected = true
             visibility = View.GONE
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = 12
-            }
+            ).apply { bottomMargin = 10 }
             layoutParams = lp
             setOnClickListener {
                 if (preQueuedSongs.isNotEmpty()) {
                     openPlayerWithQueue(preQueuedSongs.toList(), 0)
                 }
+            }
+        }
+
+        // ထွက်လိုက်ပေမဲ့ သီချင်းမပိတ်ဘဲ ဆက်ဆိုနေတဲ့အခါ ပြန်ဝင်ဖို့ Bar
+        nowPlayingBar = Button(this).apply {
+            setTextColor(Color.WHITE)
+            background = makeCardBackground("#1B5E20", "#66BB6A")
+            setPadding(18, 10, 18, 10)
+            visibility = View.GONE
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+            layoutParams = lp
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, PlayerActivity::class.java))
             }
         }
 
@@ -266,13 +287,26 @@ class MainActivity : AppCompatActivity() {
         songListView.onItemLongClickListener = AdapterView.OnItemLongClickListener { _, _, position, _ ->
             if (position in displayedSongs.indices) {
                 val song = displayedSongs[position]
-                preQueuedSongs.add(song)
-                updateQueueBar()
-                Toast.makeText(
-                    this,
-                    "နောက်ဆိုမယ့်စာရင်းထဲ ကြိုထည့်ပြီးပါပြီ: ${song.title}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (PlaybackManager.currentSong() != null) {
+                    // သီချင်းဖွင့်နေဆဲဆိုရင် လက်ရှိ queue နောက်မှာ ချက်ချင်းထည့်ပေးမယ်
+                    val insertPos = (PlaybackManager.currentIndex + 1).coerceAtMost(PlaybackManager.queue.size)
+                    PlaybackManager.queue.add(insertPos, song)
+                    preQueuedSongs.add(song)
+                    updateTopBars()
+                    Toast.makeText(
+                        this,
+                        "ဆိုနေဆဲစာရင်းနောက်သို့ ထည့်ပြီးပါပြီ: ${song.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    preQueuedSongs.add(song)
+                    updateTopBars()
+                    Toast.makeText(
+                        this,
+                        "ကြိုရွေးစာရင်းထဲ ထည့်ပြီးပါပြီ: ${song.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
             true
         }
@@ -294,7 +328,8 @@ class MainActivity : AppCompatActivity() {
         })
 
         rootLayout.addView(headerText)
-        rootLayout.addView(queueBarButton)
+        rootLayout.addView(marqueeQueueBar)
+        rootLayout.addView(nowPlayingBar)
         rootLayout.addView(searchInput)
         rootLayout.addView(statusText)
         rootLayout.addView(cardsContainer)
@@ -302,6 +337,32 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
 
         checkPermissionAndLoad()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateTopBars()
+    }
+
+    private fun updateTopBars() {
+        val activeSong = PlaybackManager.currentSong()
+        if (activeSong != null) {
+            nowPlayingBar.visibility = View.VISIBLE
+            nowPlayingBar.text = "♫ ဆိုနေဆဲ: ${activeSong.title}  (Player ပြန်သွားရန်)"
+        } else {
+            nowPlayingBar.visibility = View.GONE
+        }
+
+        if (preQueuedSongs.isEmpty()) {
+            marqueeQueueBar.visibility = View.GONE
+        } else {
+            marqueeQueueBar.visibility = View.VISIBLE
+            val itemsText = preQueuedSongs.mapIndexed { idx, s -> "${idx + 1}. ${s.title}" }
+                .joinToString("   •   ")
+            marqueeQueueBar.text = "▶ ကြိုရွေးထားသော သီချင်း (${preQueuedSongs.size} ပုဒ်):  $itemsText   •   "
+            marqueeQueueBar.isSelected = false
+            marqueeQueueBar.isSelected = true
+        }
     }
 
     private fun buildPlaybackQueue(
@@ -314,22 +375,13 @@ class MainActivity : AppCompatActivity() {
         if (preQueuedSongs.isNotEmpty()) {
             result.addAll(preQueuedSongs)
             preQueuedSongs.clear()
-            updateQueueBar()
+            updateTopBars()
         } else {
             for (i in (startIndex + 1) until sourceList.size) {
                 result.add(sourceList[i])
             }
         }
         return result
-    }
-
-    private fun updateQueueBar() {
-        if (preQueuedSongs.isEmpty()) {
-            queueBarButton.visibility = View.GONE
-        } else {
-            queueBarButton.visibility = View.VISIBLE
-            queueBarButton.text = "ကြိုရွေးထားသော သီချင်း (${preQueuedSongs.size} ပုဒ်) ▶ ဖွင့်မည်"
-        }
     }
 
     private fun createTileCard(
