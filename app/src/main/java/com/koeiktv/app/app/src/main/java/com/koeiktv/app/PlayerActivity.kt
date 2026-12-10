@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
@@ -12,19 +13,26 @@ import android.widget.MediaController
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class PlayerActivity : AppCompatActivity() {
 
     private lateinit var videoView: VideoView
     private lateinit var infoBanner: TextView
+    private lateinit var navBar: LinearLayout
 
     private val queueUris = mutableListOf<String>()
     private val queueTitles = mutableListOf<String>()
     private val queueArtists = mutableListOf<String>()
     private var currentIndex = 0
+    private var controlsVisible = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val passedUris = intent.getStringArrayListExtra("queue_uris")
         val passedTitles = intent.getStringArrayListExtra("queue_titles")
@@ -60,8 +68,8 @@ class PlayerActivity : AppCompatActivity() {
         infoBanner = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#88000000"))
-            setPadding(24, 16, 24, 16)
+            setBackgroundColor(Color.parseColor("#AA000000"))
+            setPadding(24, 48, 24, 16)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -69,11 +77,11 @@ class PlayerActivity : AppCompatActivity() {
             )
         }
 
-        val navBar = LinearLayout(this).apply {
+        navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#AA000000"))
-            setPadding(16, 12, 16, 20)
+            setBackgroundColor(Color.parseColor("#BB000000"))
+            setPadding(16, 14, 16, 36)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -102,13 +110,32 @@ class PlayerActivity : AppCompatActivity() {
             setOnClickListener { playAtIndex(currentIndex + 1) }
         }
 
+        val toggleBarButton = Button(this).apply {
+            text = "ဖျောက်ရန်"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#424242"))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = 16
+            }
+            layoutParams = lp
+            setOnClickListener { setControlsVisibility(false) }
+        }
+
         navBar.addView(prevButton)
         navBar.addView(nextButton)
+        navBar.addView(toggleBarButton)
 
         val mediaController = MediaController(this).apply {
             setAnchorView(videoView)
         }
         videoView.setMediaController(mediaController)
+
+        container.setOnClickListener {
+            setControlsVisibility(!controlsVisible)
+        }
 
         videoView.setOnCompletionListener {
             if (currentIndex + 1 < queueUris.size) {
@@ -121,8 +148,26 @@ class PlayerActivity : AppCompatActivity() {
         container.addView(navBar)
         setContentView(container)
 
+        setControlsVisibility(true)
+
         if (queueUris.isNotEmpty()) {
             playAtIndex(currentIndex)
+        }
+    }
+
+    private fun setControlsVisibility(visible: Boolean) {
+        controlsVisible = visible
+        val vis = if (visible) View.VISIBLE else View.GONE
+        infoBanner.visibility = vis
+        navBar.visibility = vis
+
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
