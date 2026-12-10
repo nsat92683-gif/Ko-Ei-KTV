@@ -1,6 +1,7 @@
 package com.koeiktv.app
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -26,8 +28,15 @@ class MainActivity : AppCompatActivity() {
 
     private val allSongs = mutableListOf<KaraokeSong>()
     private val filteredSongs = mutableListOf<KaraokeSong>()
+    private val artistOptions = mutableListOf<String>()
+
     private lateinit var listAdapter: ArrayAdapter<String>
+    private lateinit var artistAdapter: ArrayAdapter<String>
     private lateinit var statusText: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var artistSpinner: Spinner
+
+    private var isUpdatingSpinner = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -49,22 +58,59 @@ class MainActivity : AppCompatActivity() {
             textSize = 24f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 14)
         }
 
-        val searchInput = EditText(this).apply {
+        searchInput = EditText(this).apply {
             hint = "အဆိုတော် သို့မဟုတ် သီချင်းနာမည် ရှာရန်..."
             setHintTextColor(Color.parseColor("#9E9E9E"))
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#242424"))
-            setPadding(24, 20, 24, 20)
+            setPadding(24, 18, 24, 18)
         }
+
+        val artistLabel = TextView(this).apply {
+            text = "အဆိုတော်အလိုက် ရွေးရန်:"
+            textSize = 13f
+            setTextColor(Color.parseColor("#90CAF9"))
+            setPadding(4, 14, 4, 6)
+        }
+
+        artistSpinner = Spinner(this).apply {
+            setBackgroundColor(Color.parseColor("#242424"))
+            setPadding(16, 12, 16, 12)
+        }
+
+        artistAdapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_spinner_item,
+            artistOptions
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(Color.WHITE)
+                v.textSize = 15f
+                return v
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getDropDownView(position, convertView, parent) as TextView
+                v.setBackgroundColor(Color.parseColor("#1E1E1E"))
+                v.setTextColor(Color.WHITE)
+                v.setPadding(24, 20, 24, 20)
+                v.textSize = 15f
+                return v
+            }
+        }.apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        artistSpinner.adapter = artistAdapter
 
         statusText = TextView(this).apply {
             text = "MP4 သီချင်းများ ရှာဖွေနေပါသည်..."
             textSize = 14f
             setTextColor(Color.parseColor("#CCCCCC"))
-            setPadding(4, 16, 4, 12)
+            setPadding(4, 14, 4, 10)
         }
 
         val songListView = ListView(this).apply {
@@ -102,19 +148,36 @@ class MainActivity : AppCompatActivity() {
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyFilter(s?.toString().orEmpty())
+                applyFilters()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
+        artistSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long
+            ) {
+                if (!isUpdatingSpinner) {
+                    applyFilters()
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         songListView.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
             if (position in filteredSongs.indices) {
-                openPlayer(filteredSongs[position])
+                openPlayerWithQueue(filteredSongs, position)
             }
         }
 
         rootLayout.addView(headerText)
         rootLayout.addView(searchInput)
+        rootLayout.addView(artistLabel)
+        rootLayout.addView(artistSpinner)
         rootLayout.addView(statusText)
         rootLayout.addView(songListView)
         setContentView(rootLayout)
@@ -178,7 +241,7 @@ class MainActivity : AppCompatActivity() {
                     "အခြား / Unknown" to cleanName
                 }
 
-                val uri = android.content.ContentUris.withAppendedId(
+                val uri = ContentUris.withAppendedId(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                     id
                 )
@@ -195,21 +258,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        applyFilter("")
+        refreshArtistSpinner()
+        applyFilters()
     }
 
-    private fun applyFilter(query: String) {
-        val q = query.trim().lowercase()
+    private fun refreshArtistSpinner() {
+        val currentSelection = artistSpinner.selectedItem as? String
+        val distinctArtists = allSongs.map { it.artist }
+            .distinct()
+            .sortedWith(compareBy({ it == "အခြား / Unknown" }, { it.lowercase() }))
+
+        artistOptions.clear()
+        artistOptions.add("အဆိုတော်အားလုံး (All Artists)")
+        artistOptions.addAll(distinctArtists)
+
+        isUpdatingSpinner = true
+        artistAdapter.notifyDataSetChanged()
+        val restoreIndex = if (currentSelection != null) artistOptions.indexOf(currentSelection) else 0
+        artistSpinner.setSelection(if (restoreIndex >= 0) restoreIndex else 0, false)
+        isUpdatingSpinner = false
+    }
+
+    private fun applyFilters() {
+        val query = searchInput.text?.toString()?.trim()?.lowercase().orEmpty()
+        val selectedArtist = artistSpinner.selectedItem as? String
+        val filterByArtist = selectedArtist != null && selectedArtist != "အဆိုတော်အားလုံး (All Artists)"
+
         filteredSongs.clear()
-        if (q.isEmpty()) {
-            filteredSongs.addAll(allSongs)
-        } else {
-            filteredSongs.addAll(
-                allSongs.filter {
-                    it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-                }
-            )
-        }
+        filteredSongs.addAll(
+            allSongs.filter { song ->
+                val matchesArtist = !filterByArtist || song.artist == selectedArtist
+                val matchesQuery = query.isEmpty() ||
+                    song.title.lowercase().contains(query) ||
+                    song.artist.lowercase().contains(query)
+                matchesArtist && matchesQuery
+            }
+        )
 
         listAdapter.clear()
         listAdapter.addAll(filteredSongs.map { "${it.title} - ${it.artist}" })
@@ -223,13 +307,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPlayer(song: KaraokeSong) {
+    private fun openPlayerWithQueue(queue: List<KaraokeSong>, startIndex: Int) {
+        val selectedSong = queue[startIndex]
         val intent = Intent(this, PlayerActivity::class.java).apply {
-            putExtra("song_id", song.id)
-            putExtra("song_title", song.title)
-            putExtra("song_artist", song.artist)
-            putExtra("song_uri", song.uri.toString())
-            putExtra("song_duration", song.duration)
+            putExtra("song_id", selectedSong.id)
+            putExtra("song_title", selectedSong.title)
+            putExtra("song_artist", selectedSong.artist)
+            putExtra("song_uri", selectedSong.uri.toString())
+            putExtra("song_duration", selectedSong.duration)
+            putStringArrayListExtra("queue_uris", ArrayList(queue.map { it.uri.toString() }))
+            putStringArrayListExtra("queue_titles", ArrayList(queue.map { it.title }))
+            putStringArrayListExtra("queue_artists", ArrayList(queue.map { it.artist }))
+            putExtra("queue_index", startIndex)
         }
         startActivity(intent)
     }
