@@ -98,7 +98,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#E0F2F1"))
             background = makeCardBackground("#004D40", "#26A69A")
             setPadding(20, 14, 20, 14)
-            singleLine = true
+            maxLines = 1
+setHorizontallyScrolling(true)
+
             ellipsize = TextUtils.TruncateAt.MARQUEE
             marqueeRepeatLimit = -1
             isSelected = true
